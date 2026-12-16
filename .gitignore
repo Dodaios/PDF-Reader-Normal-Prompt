@@ -1,0 +1,13 @@
+node_modules/
+public/pdfjs/
+dist/
+*.local
+*.log
+.env*
+*.tsbuildinfo
+playwright-report/
+test-results/
+tmp/
+.DS_Store
+__pycache__/
+.venv/
