@@ -14,7 +14,10 @@ test.beforeEach(async ({ page }) => {
     throw err
   })
   await page.goto('/')
-  await expect(page.locator('.paper[data-page="1"] canvas[data-painted]')).toBeVisible()
+  // Cold WebKit startup on shared runners includes worker and font initialization.
+  await expect(page.locator('.paper[data-page="1"] canvas[data-painted]')).toBeVisible({
+    timeout: 30000,
+  })
   await expect(button(page, 'Summarize document')).toBeEnabled()
 })
 

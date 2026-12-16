@@ -3,7 +3,7 @@ const baseURL = 'http://127.0.0.1:43157'
 export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.ts',
-  workers: 3,
+  workers: process.env.CI ? 2 : 3,
   timeout: 45000,
   expect: { timeout: 10000 },
   retries: 0,
@@ -13,7 +13,8 @@ export default defineConfig({
     use: { browserName: browserName as 'chromium' | 'webkit' | 'firefox' },
   })),
   webServer: {
-    command: 'npm run preview -- --port 43157 --strictPort',
+    // Keep the test port separate from an already running local preview.
+    command: 'npm run preview -- --port 43157 --strictPort --bypass-lock',
     url: baseURL,
     reuseExistingServer: false,
   },
