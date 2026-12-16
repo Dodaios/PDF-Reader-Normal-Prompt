@@ -51,15 +51,17 @@ test('direct edit, review, undo, redo, unchanged original and reopened copy', as
   const download = page.waitForEvent('download')
   await button(page, 'Save PDF').click()
   const saved = await download
-  expect(saved.suggestedFilename()).toBe('Trip - edited.pdf')
+  // WebKit on Linux converts spaces in suggested download names to underscores.
+  const name = saved.suggestedFilename()
+  expect(['Trip - edited.pdf', 'Trip_-_edited.pdf']).toContain(name)
   await page
     .locator('input[type=file]')
     .setInputFiles({
-      name: saved.suggestedFilename(),
+      name,
       mimeType: 'application/pdf',
       buffer: await readFile(await saved.path()),
     })
-  await expect(button(page, 'Document menu')).toHaveText('Trip - edited.pdf')
+  await expect(button(page, 'Document menu')).toHaveText(name)
   await expect(text(page)).toContainText('Berlin')
   await button(page, 'Search document').click()
   await page.getByLabel('Find in PDF').fill('Paris')
