@@ -1,6 +1,6 @@
 # PDF Reader Normal Prompt
 
-**Folio** is a local-first PDF reader with a document agent. Ask it to find a passage, compare pages, make a quiz, or bookmark a topic. Click a citation to open the source and highlight its words.
+**Folio** is a local-first PDF reader and text editor with a document agent. Rewrite a passage with a language model, review the result and ask questions about the revised PDF. Click a citation to open the source and highlight its words.
 
 ![Folio showing the sample field guide, page thumbnails and assistant](docs/reader.png)
 
@@ -33,6 +33,19 @@ Open the loopback address printed by Vite. Choose **Open PDF** or drop a PDF ont
 | B                               | Toggle bookmark                            |
 | Esc                             | Exit the current tool, panel or focus mode |
 | ?                               | Show shortcuts                             |
+
+## Edit text and ask about changes
+
+1. Choose **Ollama** or **ChatGPT via Codex** below the assistant input. Select a model.
+2. Select text on the page and click **Edit**, or switch to **Edit PDF** and name a passage in your instruction. Try selecting the first practice sentence on page 3 and asking “Change the exercise to twelve minutes.”
+3. Compare the original with the proposed wording. You can revise a replacement by typing, skip individual changes or discard the proposal. An empty replacement deletes that passage.
+4. Choose **Apply to PDF**. Folio rewrites the PDF in a local worker and reopens it with PDF.js to check the edited text before replacing the working copy. You can undo and redo changes.
+5. In **Ask**, try “How long is the exercise on page 3?” Click the citation to see the revised sentence. Applying, undoing or redoing an edit starts a fresh conversation and rebuilds the text index.
+6. **Save PDF** downloads an edited copy. To include highlights and notes, use **Notes → Export annotated PDF**. **Document menu → Download original** always returns the file you opened.
+
+The built-in agent handles exact replacements such as `Replace "five minutes" with "ten minutes" on page 3`. Quotes constrain the replacement to those words even when a model proposes a broader rewrite. Select one instance if the same text occurs more than once. Model proposals can include up to ten non-overlapping changes.
+
+Edits are kept in memory until you save a copy. Existing page positions and line breaks constrain the amount of replacement text. Shorter rewrites work best. Folio may compress a line or substitute a local font when necessary. It rejects edits it cannot fit or verify. Check the layout before sharing a copy. Text editing does not apply to images, digitally signed documents, encrypted files or every embedded font and layout. It is unsuitable for secure redaction.
 
 ## How the agent works
 
@@ -68,7 +81,7 @@ The loopback-only server checks the [Codex sign-in method](https://developers.op
 
 Both model options receive the question and relevant text excerpts. ChatGPT sends them to OpenAI. Whole-document follow-ups can include the last exchange with the same model. Page and selection questions omit chat history. Selecting text limits the evidence to that selection. Ollama can request up to three additional searches or pages within scope.
 
-Folio checks each quoted source against the evidence. A link verifies the quoted words. Review the interpretation yourself. If a provider fails or returns no verifiable quotes, Folio labels the fallback and uses the built-in agent. It never switches a local question to ChatGPT. Navigation, bookmarks and fill-in-the-blank quizzes run in the browser.
+Folio checks each quoted source against the evidence. A link verifies the quoted words. Review the interpretation yourself. For questions, if a provider fails or returns no verifiable quotes, Folio labels the fallback and uses the built-in agent. Edit requests require review and cannot apply arbitrary commands or modify files directly. It never switches a local question to ChatGPT. Navigation, bookmarks and fill-in-the-blank quizzes run in the browser.
 
 ## Data and limits
 
@@ -97,4 +110,4 @@ See [the sample source](art/README.md) to regenerate the illustrated PDF and [th
 
 ## License
 
-The application and original sample are available under the [Apache License 2.0](LICENSE). The sample uses [Newsreader](art/LICENSE-Newsreader.txt) and [Geist](art/LICENSE-Geist.txt) under the SIL Open Font License. Dependencies retain their own licenses.
+The text writer uses [EmbedPDF PDFium](https://www.embedpdf.com/docs/pdfium/introduction) locally via WebAssembly. The build copies the package and PDFium licenses to the PDF assets directory. The application and original sample are available under the [Apache License 2.0](LICENSE). The sample uses [Newsreader](art/LICENSE-Newsreader.txt) and [Geist](art/LICENSE-Geist.txt) under the SIL Open Font License. Dependencies retain their own licenses.

@@ -92,7 +92,7 @@ export function codexBridge(): Plugin {
     if (!req.url?.startsWith(prefix)) return next()
     if (!allowed(req)) return reply(res, 403, { error: 'Use Folio on localhost to access Codex.' })
     const action = req.url.slice(prefix.length)
-    if (action !== 'models' && action !== 'answer')
+    if (action !== 'models' && action !== 'answer' && action !== 'edit')
       return reply(res, 404, { error: 'Unknown request.' })
     if (active >= 2) return reply(res, 429, { error: 'Codex is busy. Try again shortly.' })
     const controller = new AbortController()
@@ -102,7 +102,7 @@ export function codexBridge(): Plugin {
     try {
       const data = await body(req)
       if (action === 'models') reply(res, 200, { models: await catalog(signal) })
-      else reply(res, 200, await generate(parseQuestion(data), signal))
+      else reply(res, 200, await generate(parseQuestion(data), signal, action))
     } catch (error) {
       reply(res, error instanceof SyntaxError ? 400 : 502, {
         error:

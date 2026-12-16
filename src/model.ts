@@ -11,11 +11,14 @@ import {
 } from './agent'
 import {
   answerInstructions,
+  editInstructions,
   ProviderError,
   type Model,
   type DocumentQuestion,
   type Excerpt,
 } from './providers'
+import { editContext, exactRequest, literalEdit, validateChanges, type Proposal } from './changes'
+import editSchema from '../server/edit.schema.json'
 
 const endpoint = 'http://127.0.0.1:11434/api/'
 
@@ -54,7 +57,7 @@ async function ollama(path: string, signal: AbortSignal, body?: object) {
   return response.json()
 }
 
-async function codex(path: 'models' | 'answer', signal: AbortSignal, body?: DocumentQuestion) {
+async function codex(path: 'models' | 'answer' | 'edit', signal: AbortSignal, body?: DocumentQuestion) {
   const unavailable = 'Start Folio with npm run dev or npm run preview on this computer to use Codex.'
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))
     throw new ProviderError(unavailable)
@@ -101,15 +104,25 @@ export function validateParts(values: unknown, evidence: Map<number, string[]>):
   const parts: Part[] = []
   for (const item of values.slice(0, 8)) {
     if (!item || typeof item.quote !== 'string' || typeof item.answer !== 'string') continue
-    const quote = normalize(item.quote)
+    let quote = normalize(item.quote)
     const page = item.page
+    // A short answer such as a date may come with a one-word quote. Use
+    // its actual context so that a single digit is never the whole citation.
+    if (quote && quote.length < 5) {
+      const source = evidence.get(page)?.find((s) => s.includes(quote))
+      if (source) {
+        const index = source.indexOf(quote)
+        quote = source.slice(Math.max(0, index - 50), index + quote.length + 50).trim()
+      }
+    }
     if (
       quote.length < 5 ||
       !item.answer.trim() ||
       !evidence.get(page)?.some((chunk) => chunk.includes(quote))
     )
       continue
-    parts.push({ page, quote, answer: item.answer.trim().slice(0, 1600) })
+    if (!parts.some((p) => p.page === page && p.quote === quote))
+      parts.push({ page, quote, answer: item.answer.trim().slice(0, 1600) })
   }
   return parts
 }
@@ -156,12 +169,38 @@ export function prepareQuestion(
   } else if (ctx.scope === 'page' || requested.size === 1) {
     const page = ctx.scope === 'page' ? ctx.current : [...requested][0]
     evidence = allowed(page) ? [{ page, text: ctx.pages[page - 1].text.slice(0, 10000) }] : []
+    if (evidence.length && ctx.pages[page - 1].text.length > 10000) {
+      evidence.push(
+        ...search(question)
+          .filter((e) => !evidence[0].text.includes(e.text))
+          .slice(0, 8),
+      )
+    }
   } else {
     const primary = local.parts
       .filter((p) => allowed(p.page))
       .map((p) => ({ page: p.page, text: p.quote }))
     const related = search(question)
-    evidence = [...primary, ...(related.length ? related : search(''))]
+    // The extraction ranker omits decorative headers and short covers.
+    // Direct questions can depend on them, including after a title edit.
+    const headings: Excerpt[] = []
+    if (
+      /\b(title|subtitle|cover|author|name of (?:this|the) (?:book|pdf|document))\b/i.test(question) &&
+      allowed(1)
+    ) {
+      headings.push({ page: 1, text: ctx.pages[0].text.slice(0, 1200) })
+    }
+    if (
+      allowed(ctx.current) &&
+      (/\b(heading|chapter|current|changed|new|edited|updated)\b/i.test(question) || !related.length)
+    ) {
+      headings.push({ page: ctx.current, text: ctx.pages[ctx.current - 1].text.slice(0, 1900) })
+    }
+    evidence = [
+      ...headings.filter((e) => e.text.trim()),
+      ...primary,
+      ...(related.length ? related : search('')),
+    ]
       .filter((e, i, all) => all.findIndex((a) => a.page === e.page && a.text === e.text) === i)
       .slice(0, 12)
   }
@@ -174,11 +213,12 @@ async function localTurn(
   messages: { role: string; content: string }[],
   signal: AbortSignal,
   thinking: boolean,
+  format: object | 'json' = 'json',
 ) {
   const data = await ollama('chat', signal, {
     model,
     messages,
-    format: 'json',
+    format,
     stream: false,
     ...(thinking ? { think: false } : {}),
     options: { temperature: 0.1, num_predict: 1200 },
@@ -229,14 +269,7 @@ export async function askModel(
     return finish((await codex('answer', signal, input)).parts)
   }
   status('Checking local model')
-  const models = await listModels('ollama', signal)
-  if (!models.some((m) => m.id === model.id))
-    throw new ProviderError('The selected model is no longer installed locally.')
-  const details = await ollama('show', signal, { model: model.id })
-  if (details.remote_model || details.remote_host)
-    throw new ProviderError('Choose a local Ollama model.')
-  if (Array.isArray(details.capabilities) && !details.capabilities.includes('completion'))
-    throw new ProviderError('This Ollama model cannot generate text.')
+  const thinking = await checkLocal(model, signal)
   const messages = [
     { role: 'system', content: toolInstructions },
     {
@@ -251,12 +284,7 @@ export async function askModel(
       role: 'user',
       content: JSON.stringify({ evidence: snippets, remainingToolCalls: 3 - turn }),
     })
-    const result = await localTurn(
-      model.id,
-      messages,
-      signal,
-      details.capabilities?.includes('thinking') === true,
-    )
+    const result = await localTurn(model.id, messages, signal, thinking)
     if (result?.tool === 'answer' || Array.isArray(result?.parts)) return finish(result.parts)
     if (turn === 3) break
     messages.push({ role: 'assistant', content: JSON.stringify(result) })
@@ -270,4 +298,66 @@ export async function askModel(
     record(snippets)
   }
   throw new ProviderError('Ollama could not complete its document search.')
+}
+
+async function checkLocal(model: Model, signal: AbortSignal) {
+  const models = await listModels('ollama', signal)
+  if (!models.some((m) => m.id === model.id))
+    throw new ProviderError('The selected model is no longer installed locally.')
+  const details = await ollama('show', signal, { model: model.id })
+  if (details.remote_model || details.remote_host)
+    throw new ProviderError('Choose a local Ollama model.')
+  if (Array.isArray(details.capabilities) && !details.capabilities.includes('completion'))
+    throw new ProviderError('This Ollama model cannot generate text.')
+
+  return details.capabilities?.includes('thinking') === true
+}
+
+export async function proposeChanges(
+  model: Model,
+  query: string,
+  ctx: Context,
+  status: Progress,
+  signal: AbortSignal,
+): Promise<Proposal> {
+  if (model.provider === 'builtin') return literalEdit(query, ctx)
+  const exact = exactRequest(query) ? literalEdit(query, ctx).changes[0] : undefined
+  const input = exact
+    ? { model: model.id, question: query, evidence: [{ page: exact.page, text: exact.before }] }
+    : editContext(model, query, ctx)
+  if (ctx.selection) input.question = ('Edit only the selected passage. ' + query).slice(0, 3000)
+  let response
+  if (model.provider === 'codex') {
+    status('Drafting changes with Codex')
+    response = await codex('edit', signal, input)
+  } else {
+    status('Checking local model')
+    const thinking = await checkLocal(model, signal)
+    status('Drafting changes with ' + model.label)
+    response = await localTurn(
+      model.id,
+      [
+        { role: 'system', content: editInstructions },
+        {
+          role: 'user',
+          content: JSON.stringify({ question: input.question, evidence: input.evidence }),
+        },
+      ],
+      signal,
+      thinking,
+      editSchema,
+    )
+  }
+  signal.throwIfAborted()
+  if (exact) {
+    const edits = response?.edits
+    const verified =
+      Array.isArray(edits) &&
+      edits.length === 1 &&
+      edits[0]?.page === exact.page &&
+      edits[0].before === exact.before &&
+      edits[0].after === exact.after
+    return { changes: [exact], author: verified ? model.label : 'Exact replacement from your request' }
+  }
+  return { changes: validateChanges(response?.edits, ctx, input.evidence), author: model.label }
 }

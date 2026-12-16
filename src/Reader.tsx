@@ -7,7 +7,9 @@ import {
   useMemo,
   type PointerEvent,
 } from 'react'
-import { Highlighter, Sparkles, StickyNote } from 'lucide-react'
+import { Highlighter, Sparkles, StickyNote, PencilLine, Undo2, Redo2, Download } from 'lucide-react'
+import { useRevisions } from './revisions'
+import { occurrences, type Change } from './changes'
 import type { Book, Clip, Go, Jump, Mark, Mode, Tool } from './types'
 import { useIndex, useMedia, useReading, useSize } from './hooks'
 import { clamp, dimensions, relativeRect, rotate, rotateRect } from './geometry'
@@ -19,7 +21,7 @@ import { Assistant } from './Assistant'
 import { ModelSettings } from './ModelSettings'
 import { rememberLocal, restoreLocal } from './providers'
 import { Editor, Notes, Tools } from './Marks'
-import { Modal } from './ui'
+import { Modal, IconButton } from './ui'
 
 const gap = 22
 const levels = [20, 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 350, 400]
@@ -27,17 +29,22 @@ type Panel = 'chat' | 'notes'
 type Selection = Clip & { left: number; top: number }
 
 export function Reader({
-  book,
+  book: original,
+  dirty,
   choose,
   sample,
 }: {
   book: Book
+  dirty: (value: boolean) => void
   choose: () => void
   sample: () => void
 }) {
+  const revisions = useRevisions(original, dirty)
+  const { book } = revisions
+  const [editing, setEditing] = useState(false)
   const count = book.pdf.numPages
   const { pages, sections } = useIndex(book)
-  const { prefs, setPrefs, initial, saved } = useReading(book)
+  const { prefs, setPrefs, initial, saved } = useReading(original)
   const { page, bookmarks, marks } = prefs
   const [nav, showNav] = useState(true),
     [chat, showChat] = useState(true)
@@ -170,6 +177,36 @@ export function Reader({
       search(true)
     }
   }
+  function showRevision(n: number, after?: string) {
+    setClip(undefined)
+    setEditing(false)
+    setQuery('')
+    search(false)
+    setTool('select')
+    go(n, after)
+  }
+  async function apply(changes: Change[]) {
+    await revisions.apply(changes, pages)
+    showRevision(changes[0].page, changes[0].after)
+    notice('PDF updated. Download a copy to keep your edits.')
+  }
+  async function history(direction: 1 | -1) {
+    if (revisions.busy) return
+    try {
+      showRevision(await revisions.step(direction))
+      notice(direction === 1 ? 'Edit restored' : 'Edit undone')
+    } catch {
+      notice('Could not restore this revision.')
+    }
+  }
+  function sendSelection(asEdit: boolean) {
+    setClip(selection)
+    setEditing(asEdit)
+    select(undefined)
+    window.getSelection()?.removeAllRanges()
+    setTab('chat')
+    if (!right) toggleChat()
+  }
   function save(mark: Mark) {
     setPrefs((p) => ({ ...p, marks: [...p.marks.filter((m) => m.id !== mark.id), mark] }))
     edit(undefined)
@@ -210,7 +247,12 @@ export function Reader({
       .filter((r) => r.width > 1 && r.height > 0)
       .map((r) => rotateRect(relativeRect(r, bounds), -rotation))
     if (!rects.length) return
-    const region = { quote, rects, page: Number(sheet.dataset.page) }
+    const n = Number(sheet.dataset.page)
+    const prefix = dom.cloneRange()
+    prefix.selectNodeContents(sheet.querySelector('.textLayer')!)
+    prefix.setEnd(dom.startContainer, dom.startOffset)
+    const occurrence = occurrences(prefix.toString(), quote).length
+    const region = { quote, rects, page: n, occurrence }
     if (tool === 'highlight') {
       save({ ...region, id: crypto.randomUUID(), note: '', color: '#ffdf64' })
       range.removeAllRanges()
@@ -331,11 +373,13 @@ export function Reader({
         change={change}
         rotate={() => turn((r) => (r + 90) % 360)}
         choose={choose}
-        download={() => download(book.original, book.name)}
+        download={revisions.downloadCopy}
+        original={() => download(original.original, original.name)}
+        modified={revisions.modified}
         exportFile={() => void exportFile()}
         canExport={!!marks.length}
         sample={sample}
-        example={book.sample}
+        example={original.sample}
         showNav={left}
         toggleNav={toggleNav}
         showChat={right}
@@ -360,6 +404,31 @@ export function Reader({
           />
         )}
         <section className="desk" aria-label="Reader">
+          {(revisions.modified || revisions.canRedo) && (
+            <div className="revision-bar row">
+              <span>
+                {revisions.unsaved ? 'Edited' : revisions.modified ? 'Downloaded' : 'Original'}
+              </span>
+              <IconButton
+                icon={Undo2}
+                label="Undo PDF edit"
+                disabled={!revisions.canUndo || revisions.busy}
+                onClick={() => void history(-1)}
+              />
+              <IconButton
+                icon={Redo2}
+                label="Redo PDF edit"
+                disabled={!revisions.canRedo || revisions.busy}
+                onClick={() => void history(1)}
+              />
+              {revisions.modified && (
+                <button className="primary" onClick={revisions.downloadCopy}>
+                  <Download size={15} />
+                  Save PDF
+                </button>
+              )}
+            </div>
+          )}
           {find && (
             <SearchBox
               pages={pages}
@@ -426,6 +495,11 @@ export function Reader({
         </section>
         <div className={'chat-shell ' + (right ? '' : 'closed')}>
           <Assistant
+            key={book.key}
+            editing={editing}
+            setEditing={setEditing}
+            apply={apply}
+            applying={revisions.busy}
             pages={pages}
             count={count}
             current={page}
@@ -454,20 +528,16 @@ export function Reader({
       {selection && (
         <div
           className="selection row"
-          style={{ left: selection.left, top: selection.top }}
+          style={{ left: clamp(selection.left, 154, window.innerWidth - 154), top: selection.top }}
           onPointerDown={(e) => e.preventDefault()}
         >
-          <button
-            onClick={() => {
-              setClip(selection)
-              select(undefined)
-              window.getSelection()?.removeAllRanges()
-              setTab('chat')
-              if (!right) toggleChat()
-            }}
-          >
+          <button onClick={() => sendSelection(false)}>
             <Sparkles size={14} />
             Ask
+          </button>
+          <button onClick={() => sendSelection(true)}>
+            <PencilLine size={14} />
+            Edit
           </button>
           <button onClick={() => markSelection(false)}>
             <Highlighter size={14} />

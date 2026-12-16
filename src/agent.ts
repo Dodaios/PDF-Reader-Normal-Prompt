@@ -8,7 +8,12 @@ export type Answer = {
   steps: string[]
   action?: { page: number; type: 'jump' | 'bookmark' }
 }
-export type Context = { pages: PageInfo[]; current: number; scope: 'all' | 'page'; selection?: Passage }
+export type Context = {
+  pages: PageInfo[]
+  current: number
+  scope: 'all' | 'page'
+  selection?: Passage & { occurrence?: number }
+}
 export type Turn = { question: string; result: Answer }
 export type Progress = (step: string) => void
 

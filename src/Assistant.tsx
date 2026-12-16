@@ -14,6 +14,8 @@ import {
   Lightbulb,
   LockKeyhole,
   MessageSquarePlus,
+  MessageCircle,
+  PencilLine,
   PanelRightClose,
   Sparkles,
   Square,
@@ -22,7 +24,9 @@ import {
 } from 'lucide-react'
 import type { Go, PageInfo, Clip, Notice } from './types'
 import { plan, type Answer, type Turn, type Context } from './agent'
-import { askModel } from './model'
+import { askModel, proposeChanges } from './model'
+import { wantsEdit, type Proposal, type Change } from './changes'
+import { EditReview } from './EditReview'
 import { ProviderError, type Model } from './providers'
 import { IconButton, useDismiss } from './ui'
 
@@ -123,6 +127,10 @@ function Reply({ result, go, notice }: { result: Answer; go: Go; notice: Notice 
 }
 
 type Props = {
+  editing: boolean
+  setEditing: (editing: boolean) => void
+  apply: (changes: Change[]) => Promise<void>
+  applying: boolean
   pages: PageInfo[]
   count: number
   current: number
@@ -145,6 +153,10 @@ const suggestions = [
 ] as const
 
 export function Assistant({
+  editing,
+  setEditing,
+  apply,
+  applying,
   pages,
   count,
   current,
@@ -166,6 +178,8 @@ export function Assistant({
   const [options, showOptions] = useState(false)
   const [progress, setProgress] = useState('')
   const [asking, setAsking] = useState('')
+  const [proposal, review] = useState<Proposal>()
+  const [problem, warn] = useState('')
   const area = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const cancel = useRef<AbortController | null>(null)
@@ -174,7 +188,10 @@ export function Assistant({
   const working = !!progress
   useEffect(() => {
     if (clip) area.current?.focus()
-  }, [clip])
+  }, [clip, editing])
+  useEffect(() => {
+    warn('')
+  }, [clip, model])
   useEffect(() => () => cancel.current?.abort(), [model])
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
@@ -182,7 +199,10 @@ export function Assistant({
 
   async function send(input: string) {
     const query = input.trim()
-    if (!query || !ready || cancel.current) return
+    if (!query || !ready || cancel.current || applying) return
+    const edit = editing || wantsEdit(query)
+    if (edit) setEditing(true)
+    warn('')
     update('')
     setAsking(query)
     setProgress('Reading document')
@@ -194,11 +214,33 @@ export function Assistant({
       scope: /\b(this|current) page\b/i.test(query) ? 'page' : scope,
       selection: clip,
     }
-    clearClip()
+    if (!edit) clearClip()
     const last = turns.at(-1)
     const previous = last?.source === model ? last : undefined
     try {
       await new Promise((resolve) => requestAnimationFrame(resolve))
+      if (controller.signal.aborted) return
+      if (edit) {
+        try {
+          const proposed = await proposeChanges(
+            model,
+            query,
+            ctx,
+            setProgress,
+            AbortSignal.any([controller.signal, AbortSignal.timeout(155000)]),
+          )
+          if (!controller.signal.aborted) {
+            review(proposed)
+            update(query)
+          }
+        } catch (e) {
+          if (!controller.signal.aborted) {
+            update(query)
+            warn(e instanceof Error ? e.message : 'Could not prepare changes.')
+          }
+        }
+        return
+      }
       const local = plan(query, ctx, previous)
       let result = local
       if (
@@ -258,13 +300,15 @@ export function Assistant({
           Notes
         </button>
         <div className="spacer" />
-        {tab === 'chat' && !!turns.length && (
+        {tab === 'chat' && !proposal && !!turns.length && (
           <IconButton
             icon={MessageSquarePlus}
             label="New chat"
             onClick={() => {
               cancel.current?.abort()
               setTurns([])
+              warn('')
+              setEditing(false)
               clearClip()
               update('')
             }}
@@ -274,9 +318,57 @@ export function Assistant({
       </div>
       {tab === 'notes' ? (
         notes
+      ) : proposal ? (
+        <EditReview
+          proposal={proposal}
+          apply={apply}
+          busy={applying}
+          discard={() => review(undefined)}
+          go={go}
+        />
       ) : (
         <>
-          {!turns.length && !asking ? (
+          {editing && !asking ? (
+            <div className="greeting edit-intro">
+              <PencilLine className="edit-symbol" size={40} />
+              <h2>Edit this PDF</h2>
+              <p>
+                {clip
+                  ? 'Describe how to change the selected text.'
+                  : 'Select text on a page or describe a change. You’ll review it before applying.'}
+              </p>
+              {model.provider === 'builtin' && (
+                <button className="model-prompt row" onClick={settings}>
+                  <Sparkles size={16} />
+                  Choose a model to rewrite text
+                </button>
+              )}
+              <div className="suggestions">
+                {(clip && model.provider !== 'builtin'
+                  ? ['Make this more concise', 'Fix grammar and spelling', 'Use simpler language']
+                  : [
+                      'Replace “old text” with “new text”',
+                      ...(model.provider !== 'builtin'
+                        ? ['Rewrite the heading on this page', 'Fix a typo on this page']
+                        : []),
+                    ]
+                ).map((prompt) => (
+                  <button
+                    key={prompt}
+                    className="row"
+                    onClick={() => {
+                      update(prompt)
+                      area.current?.focus()
+                    }}
+                  >
+                    <PencilLine size={16} />
+                    {prompt}
+                    <ArrowUpRight size={16} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : !turns.length && !asking ? (
             <div className="greeting">
               <Emblem />
               <h2>Ask this PDF</h2>
@@ -320,7 +412,40 @@ export function Assistant({
             </div>
           )}
           <div className="composer-wrap">
+            {problem && (
+              <div className="edit-problem" role="alert">
+                {problem}
+              </div>
+            )}
             <div className="composer">
+              <div className="ask-edit row">
+                <button
+                  className="row"
+                  aria-label="Ask about PDF"
+                  disabled={working}
+                  aria-pressed={!editing}
+                  onClick={() => {
+                    setEditing(false)
+                    warn('')
+                    update('')
+                  }}
+                >
+                  <MessageCircle size={14} />
+                  Ask
+                </button>
+                <button
+                  className="row"
+                  disabled={working}
+                  aria-pressed={editing}
+                  onClick={() => {
+                    setEditing(true)
+                    warn('')
+                  }}
+                >
+                  <PencilLine size={14} />
+                  Edit PDF
+                </button>
+              </div>
               {clip && (
                 <div className="clip row">
                   <span>{clip.quote}</span>
@@ -331,9 +456,13 @@ export function Assistant({
                 ref={area}
                 rows={2}
                 placeholder={
-                  ready ? 'Ask a question…' : 'Reading ' + pages.length + ' of ' + count + ' pages…'
+                  ready
+                    ? editing
+                      ? 'Describe your edit…'
+                      : 'Ask a question…'
+                    : 'Reading ' + pages.length + ' of ' + count + ' pages…'
                 }
-                aria-label="Ask a question"
+                aria-label={editing ? 'Describe your edit' : 'Ask a question'}
                 maxLength={3000}
                 value={question}
                 onChange={(e) => update(e.target.value)}
@@ -381,7 +510,7 @@ export function Assistant({
                   icon={working ? Square : ArrowUp}
                   size={working ? 15 : 19}
                   disabled={!working && (!ready || !question.trim())}
-                  label={working ? 'Stop' : 'Send question'}
+                  label={working ? 'Stop' : editing ? 'Suggest changes' : 'Send question'}
                   onClick={() => (working ? cancel.current?.abort() : void send(question))}
                 />
               </div>

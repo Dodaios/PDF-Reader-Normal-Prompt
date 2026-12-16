@@ -34,6 +34,8 @@ type Props = {
   rotate: () => void
   choose: () => void
   download: () => void
+  original: () => void
+  modified: boolean
   exportFile: () => void
   canExport: boolean
   sample: () => void
@@ -90,7 +92,13 @@ export function Toolbar(p: Props) {
                 <FolderOpen />
                 Open PDF
               </button>
-              <button onClick={() => run(p.download)}>
+              {p.modified && (
+                <button onClick={() => run(p.download)}>
+                  <Download />
+                  Download edited PDF
+                </button>
+              )}
+              <button onClick={() => run(p.original)}>
                 <Download />
                 Download original
               </button>
@@ -201,7 +209,7 @@ export function Toolbar(p: Props) {
         <IconButton
           className="download"
           icon={ArrowDownToLine}
-          label="Download PDF"
+          label={p.modified ? 'Download edited PDF' : 'Download PDF'}
           size={19}
           onClick={p.download}
         />

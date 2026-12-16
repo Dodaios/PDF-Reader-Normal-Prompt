@@ -1,0 +1,201 @@
+.ask-edit {
+  margin: -4px 0 11px -4px;
+  gap: 3px;
+}
+.ask-edit button {
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+  gap: 6px;
+}
+.ask-edit button:hover {
+  background: var(--sub);
+}
+.ask-edit button[aria-pressed='true'] {
+  color: var(--active);
+  background: var(--tint);
+}
+.edit-intro .edit-symbol {
+  border-radius: 19px;
+  padding: 17px;
+  width: 68px;
+  height: 68px;
+  color: var(--accent);
+  background: var(--tint);
+  margin: 10px auto 23px;
+}
+.edit-intro p {
+  max-width: 275px;
+}
+.model-prompt {
+  margin-top: 17px;
+  color: var(--active);
+  font-size: 13px;
+  font-weight: 550;
+}
+.model-prompt:hover {
+  text-decoration: underline;
+}
+.edit-problem,
+.review-actions p[role='alert'] {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: #9e3614;
+  line-height: 1.55;
+  font-size: 13px;
+  margin: 0 0 10px;
+}
+.review {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.review-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 24px 21px;
+  flex: 1;
+}
+.review h2 {
+  font-size: 19px;
+  letter-spacing: -0.7px;
+  font-weight: 610;
+}
+.review h2 svg {
+  color: var(--accent);
+}
+.review .byline {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 5px 0 24px;
+}
+.review-item {
+  padding: 10px 0 18px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.review-item .citation {
+  margin-top: 0;
+  font-weight: 550;
+}
+.review-label {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 540;
+  margin: 15px 0 6px;
+}
+.review blockquote,
+.review textarea {
+  font-size: 14px;
+  line-height: 1.6;
+  border-radius: 10px;
+  display: block;
+  padding: 11px 13px;
+  width: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.review blockquote {
+  background: var(--sub);
+  color: #57575e;
+  max-height: 210px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.review textarea {
+  resize: vertical;
+  border: 1px solid #dcdce1;
+  min-height: 74px;
+}
+.review small {
+  display: block;
+  color: var(--active);
+  margin-top: 6px;
+}
+.review-actions {
+  padding: 14px 20px 20px;
+  box-shadow: 0 -1px 0 var(--line);
+}
+.review-actions p {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0 0 12px;
+}
+.review-actions .primary {
+  flex: 1;
+}
+.revision-bar {
+  height: 46px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  justify-content: center;
+  gap: 4px;
+  padding: 0 12px;
+}
+.revision-bar span {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.05px;
+  color: #68686f;
+  margin-right: 8px;
+}
+.revision-bar .primary {
+  min-height: 30px;
+  font-size: 12px;
+  padding: 0 11px;
+  margin-left: 10px;
+}
+.revision-bar ~ .view {
+  top: 46px;
+}
+.revision-bar ~ .find-box {
+  top: 54px;
+}
+@media (max-height: 760px) {
+  .app .greeting {
+    padding-top: 18px;
+  }
+  .app .emblem {
+    height: 70px;
+    width: 70px;
+  }
+  .app .suggestions {
+    margin-top: 18px;
+  }
+  .app .edit-intro .edit-symbol {
+    height: 54px;
+    width: 54px;
+    padding: 13px;
+    margin-bottom: 12px;
+  }
+}
+@media (max-height: 620px) {
+  .review-actions {
+    padding-block: 10px;
+  }
+  .app .composer textarea {
+    min-height: 32px;
+  }
+  .app .greeting {
+    padding-top: 12px;
+  }
+  .app .greeting .emblem,
+  .app .greeting .edit-symbol {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .app .selection {
+    gap: 0;
+    white-space: nowrap;
+  }
+  .app .selection button {
+    padding-inline: 6px;
+  }
+}

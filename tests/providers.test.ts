@@ -85,6 +85,24 @@ describe('Codex bridge', () => {
 })
 
 describe('model context', () => {
+  it('can answer from the cover and from the end of a long revised page', () => {
+    const title = 'A guide to listening'
+    const lines = [title, 'Landscape study']
+    const text = 'Familiar sounds in the street. '.repeat(500) + 'The signal changed to violet.'
+    const pages = [
+      { ...ctx.pages[0], lines, text: lines.join(' ') },
+      { ...ctx.pages[1], lines: [text], text },
+    ]
+    const doc = { ...ctx, pages, current: 2 }
+    const question = 'What is the title?'
+    expect(
+      prepareQuestion(model, question, doc, undefined, plan(question, doc)).input.evidence[0].text,
+    ).toContain(title)
+    const topic = 'What changed to violet on page 2?'
+    const result = prepareQuestion(model, topic, doc, undefined, plan(topic, doc)).input
+    expect(result.evidence.some((e) => e.text.includes('violet'))).toBe(true)
+    expect(result.evidence.every((e) => e.page === 2)).toBe(true)
+  })
   it('limits selections and explicit page requests, including follow-up tools', () => {
     const previous = { question: 'A private question', result: answer }
     const selected = { page: 2, quote: 'lower platform' }

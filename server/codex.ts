@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import {
   answerInstructions,
+  editInstructions,
   ProviderError,
   type DocumentQuestion,
   type Model,
@@ -213,14 +214,18 @@ export function catalog(signal: AbortSignal): Promise<Model[]> {
   )
 }
 
-export async function generate(input: DocumentQuestion, signal: AbortSignal) {
+export async function generate(
+  input: DocumentQuestion,
+  signal: AbortSignal,
+  operation: 'answer' | 'edit',
+) {
   // Always recheck the active account and catalog, even after a successful listing.
   const available = await catalog(signal)
   if (!available.some((m) => m.id === input.model))
     throw new ProviderError('This Codex model is no longer available. Refresh the model list.')
   const prompt = [
-    'You are the question-answering component of a PDF reader. Do not use any tools, files, shell commands or external sources.',
-    answerInstructions,
+    'You are a PDF assistant. Do not use any tools, files, shell commands or external sources.',
+    operation === 'edit' ? editInstructions : answerInstructions,
     JSON.stringify({ question: input.question, history: input.history, evidence: input.evidence }),
   ].join('\n')
   let answer = ''
@@ -238,7 +243,7 @@ export async function generate(input: DocumentQuestion, signal: AbortSignal) {
       '--model',
       input.model,
       '--output-schema',
-      resolve('server/answer.schema.json'),
+      resolve(operation === 'edit' ? 'server/edit.schema.json' : 'server/answer.schema.json'),
       '--json',
       '-',
     ],
@@ -249,9 +254,10 @@ export async function generate(input: DocumentQuestion, signal: AbortSignal) {
       if (event.type === 'item.completed' && event.item?.type === 'agent_message')
         answer = event.item.text
       if (event.type === 'turn.completed' && answer) {
-        const { parts } = JSON.parse(answer)
-        if (!Array.isArray(parts)) throw new ProviderError(failed)
-        return { parts }
+        const key = operation === 'edit' ? 'edits' : 'parts'
+        const values = JSON.parse(answer)[key]
+        if (!Array.isArray(values)) throw new ProviderError(failed)
+        return { [key]: values }
       }
     },
   )

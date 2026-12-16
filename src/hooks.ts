@@ -3,7 +3,7 @@ import type { Book, PageInfo, Section, Preference } from './types'
 import { outline, readPage } from './pdf'
 
 export function useIndex({ pdf, firstSize }: Book) {
-  const [pages, setPages] = useState<PageInfo[]>([])
+  const [index, setIndex] = useState<{ pdf: Book['pdf']; pages: PageInfo[] }>()
   const [sections, setSections] = useState<Section[]>([])
   useEffect(() => {
     let active = true
@@ -23,7 +23,7 @@ export function useIndex({ pdf, firstSize }: Book) {
         }
         if (active && (n === pdf.numPages || performance.now() - lastUpdate > 120)) {
           lastUpdate = performance.now()
-          setPages(result.slice())
+          setIndex({ pdf, pages: result.slice() })
           await new Promise((resolve) => setTimeout(resolve, 0))
         }
       }
@@ -33,7 +33,7 @@ export function useIndex({ pdf, firstSize }: Book) {
       active = false
     }
   }, [pdf, firstSize])
-  return { pages, sections }
+  return { pages: index?.pdf === pdf ? index.pages : [], sections }
 }
 
 export function useMedia(query: string) {

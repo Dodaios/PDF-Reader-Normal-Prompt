@@ -22,7 +22,7 @@ export type Mark = {
   color: string
 }
 export type Tool = 'select' | 'pan' | 'highlight' | 'note'
-export type Clip = { quote: string; page: number; rects: Rect[] }
+export type Clip = { quote: string; page: number; rects: Rect[]; occurrence?: number }
 export type Jump = { page: number; text?: string; occurrence?: number; y?: number }
 export type Go = (page: number, text?: string, occurrence?: number, y?: number) => void
 export type Preference = { page: number; bookmarks: number[]; marks: Mark[] }

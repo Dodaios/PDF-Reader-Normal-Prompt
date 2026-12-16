@@ -1,5 +1,5 @@
 ﻿import { createRoot } from 'react-dom/client'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileUp, LoaderCircle, FolderOpen, X } from 'lucide-react'
 import { openBook, type PasswordRequest } from './pdf'
 import type { Book } from './types'
@@ -16,8 +16,14 @@ function App() {
   const [drag, dragging] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const pending = useRef<AbortController | null>(null)
+  const dirty = useRef(false)
+  const setDirty = useCallback((value: boolean) => {
+    dirty.current = value
+  }, [])
 
   async function load(pdf: File | null) {
+    if (dirty.current && !window.confirm('Open another document and discard your unsaved PDF edits?'))
+      return
     pending.current?.abort()
     const control = new AbortController()
     pending.current = control
@@ -30,6 +36,7 @@ function App() {
         void doc.pdf.loadingTask.destroy()
         return
       }
+      dirty.current = false
       setBook(doc)
       document.title = doc.name + ' · Folio'
     } catch (err) {
@@ -103,7 +110,13 @@ function App() {
         }}
       />
       {book ? (
-        <Reader key={book.key} book={book} choose={choose} sample={() => void load(null)} />
+        <Reader
+          key={book.pdf.loadingTask.docId}
+          book={book}
+          choose={choose}
+          sample={() => void load(null)}
+          dirty={setDirty}
+        />
       ) : (
         <div className="startup">
           <img src="./folio.svg" alt="" width="42" />
