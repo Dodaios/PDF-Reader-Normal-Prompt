@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   AlignLeft,
   CheckCheck,
+  Cloud,
+  Cpu,
   ChevronDown,
   Copy,
   FileText,
@@ -13,7 +15,6 @@ import {
   LockKeyhole,
   MessageSquarePlus,
   PanelRightClose,
-  Settings2,
   Sparkles,
   Square,
   StickyNote,
@@ -21,8 +22,9 @@ import {
 } from 'lucide-react'
 import type { Go, PageInfo, Clip, Notice } from './types'
 import { plan, type Answer, type Turn, type Context } from './agent'
-import { askModel, listModels } from './model'
-import { IconButton, Modal, useDismiss } from './ui'
+import { askModel } from './model'
+import { ProviderError, type Model } from './providers'
+import { IconButton, useDismiss } from './ui'
 
 function Emblem() {
   return (
@@ -50,61 +52,6 @@ function Emblem() {
         )
       })}
     </svg>
-  )
-}
-
-export function ModelSettings({
-  model,
-  pick,
-  close,
-}: {
-  model: string
-  pick: (value: string) => void
-  close: () => void
-}) {
-  const [models, setModels] = useState<string[]>([])
-  const [status, setStatus] = useState('')
-  const abort = useRef<AbortController | null>(null)
-  useEffect(() => () => abort.current?.abort(), [])
-  async function connect() {
-    abort.current?.abort()
-    abort.current = new AbortController()
-    setStatus('Checking local models…')
-    try {
-      const names = await listModels(AbortSignal.any([abort.current.signal, AbortSignal.timeout(6000)]))
-      setModels(names)
-      setStatus(names.length ? '' : 'No local models found. Install a local model in Ollama.')
-    } catch {
-      setStatus('Could not reach Ollama. Check the service and its allowed origins.')
-    }
-  }
-  return (
-    <Modal title="Assistant settings" close={close}>
-      <p>Choose how to answer questions in this document.</p>
-      <button className="model-option" onClick={() => pick('')}>
-        <span>
-          <strong>Built-in agent</strong>
-          <small>Search, extract, compare and quiz in this browser.</small>
-        </span>
-        {!model && <CheckCheck />}
-      </button>
-      <h3>Local Ollama</h3>
-      <p>
-        For generated answers, connect to Ollama at 127.0.0.1:11434. After you select a model,
-        questions, recent context and relevant PDF text will be sent to that service. Check the quoted
-        sources before relying on answers.
-      </p>
-      {models.map((m) => (
-        <button className="model-option" key={m} onClick={() => pick(m)}>
-          {m}
-          {model === m && <CheckCheck />}
-        </button>
-      ))}
-      {status && <p role="status">{status}</p>}
-      <button className="secondary" onClick={connect}>
-        Find local models
-      </button>
-    </Modal>
   )
 }
 
@@ -182,7 +129,7 @@ type Props = {
   go: Go
   bookmark: (page: number) => void
   hide: () => void
-  model: string
+  model: Model
   settings: () => void
   notes: ReactNode
   tab: 'chat' | 'notes'
@@ -213,7 +160,7 @@ export function Assistant({
   clearClip,
   notice,
 }: Props) {
-  const [turns, setTurns] = useState<Turn[]>([])
+  const [turns, setTurns] = useState<(Turn & { source: Model })[]>([])
   const [question, update] = useState('')
   const [scope, setScope] = useState<Context['scope']>('all')
   const [options, showOptions] = useState(false)
@@ -228,7 +175,7 @@ export function Assistant({
   useEffect(() => {
     if (clip) area.current?.focus()
   }, [clip])
-  useEffect(() => () => cancel.current?.abort(), [])
+  useEffect(() => () => cancel.current?.abort(), [model])
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
   }, [turns, asking, tab])
@@ -248,13 +195,14 @@ export function Assistant({
       selection: clip,
     }
     clearClip()
-    const previous = turns.at(-1)
+    const last = turns.at(-1)
+    const previous = last?.source === model ? last : undefined
     try {
       await new Promise((resolve) => requestAnimationFrame(resolve))
       const local = plan(query, ctx, previous)
       let result = local
       if (
-        model &&
+        model.provider !== 'builtin' &&
         !local.action &&
         !local.parts.some((p) => p.prompt) &&
         !local.title.includes('OCR')
@@ -265,19 +213,27 @@ export function Assistant({
             query,
             ctx,
             previous,
+            local,
             setProgress,
-            AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
+            AbortSignal.any([controller.signal, AbortSignal.timeout(155000)]),
           )
-        } catch {
-          if (!controller.signal.aborted)
-            result = { ...local, title: 'No verified model response. Built-in agent · ' + local.title }
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            const reason =
+              error instanceof ProviderError
+                ? error.message
+                : error instanceof DOMException && error.name === 'TimeoutError'
+                  ? 'The model took too long to respond.'
+                  : 'Could not reach the selected model.'
+            result = { ...local, title: reason + ' Built-in agent · ' + local.title }
+          }
         }
       }
       if (controller.signal.aborted) return
       if (result.action?.type === 'jump') go(result.action.page, result.parts[0]?.quote)
       else if (result.action?.type === 'bookmark') bookmark(result.action.page)
       if (pages.some((p) => p.failed)) result.steps.push('Some pages could not be read.')
-      setTurns((items) => [...items, { question: query, result }])
+      setTurns((items) => [...items, { question: query, result, source: model }])
     } finally {
       if (cancel.current === controller) {
         cancel.current = null
@@ -430,10 +386,28 @@ export function Assistant({
                 />
               </div>
             </div>
-            <button className="model row" onClick={settings} title="Assistant settings">
-              <LockKeyhole size={12} />
-              <span>{model || 'On-device agent'}</span>
-              <Settings2 size={13} />
+            <button
+              className={'model row ' + model.provider}
+              onClick={settings}
+              title="Choose assistant model"
+              aria-label={'Assistant model, ' + model.label}
+            >
+              {model.provider === 'codex' ? (
+                <Cloud size={14} />
+              ) : model.provider === 'ollama' ? (
+                <Cpu size={14} />
+              ) : (
+                <LockKeyhole size={13} />
+              )}
+              <span>
+                {model.provider === 'codex'
+                  ? 'ChatGPT · '
+                  : model.provider === 'ollama'
+                    ? 'Ollama · '
+                    : ''}
+                {model.label}
+              </span>
+              <ChevronDown size={14} />
             </button>
           </div>
         </>

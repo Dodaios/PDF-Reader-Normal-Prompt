@@ -12,7 +12,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "lint": "eslint src tests"
+    "lint": "eslint src tests server"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

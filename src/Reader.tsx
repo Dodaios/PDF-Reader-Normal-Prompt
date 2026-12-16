@@ -15,7 +15,9 @@ import { download } from './pdf'
 import { Page } from './Page'
 import { Navigation, SearchBox } from './Navigation'
 import { Toolbar } from './Toolbar'
-import { Assistant, ModelSettings } from './Assistant'
+import { Assistant } from './Assistant'
+import { ModelSettings } from './ModelSettings'
+import { rememberLocal, restoreLocal } from './providers'
 import { Editor, Notes, Tools } from './Marks'
 import { Modal } from './ui'
 
@@ -46,7 +48,7 @@ export function Reader({
   const left = !focus && (compact ? drawer === 'left' : nav),
     right = !focus && (compact ? drawer === 'right' : chat)
   const [tab, setTab] = useState<Panel>('chat')
-  const [model, pickModel] = useState('')
+  const [model, pickModel] = useState(restoreLocal)
   const [modal, openModal] = useState<'keys' | 'models' | null>(null)
   const [editor, edit] = useState<Mark>()
   const [tool, setTool] = useState<Tool>('select')
@@ -492,10 +494,11 @@ export function Reader({
       {modal === 'models' && (
         <ModelSettings
           model={model}
-          pick={(name) => {
-            pickModel(name)
+          pick={(choice) => {
+            rememberLocal(choice)
+            pickModel(choice)
             openModal(null)
-            notice(name ? 'Using ' + name : 'Using built-in agent')
+            notice('Using ' + choice.label)
           }}
           close={() => openModal(null)}
         />

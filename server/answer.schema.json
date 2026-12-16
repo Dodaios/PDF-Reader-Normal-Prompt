@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "answer": { "type": "string" },
+          "page": { "type": "integer" },
+          "quote": { "type": "string" }
+        },
+        "required": ["answer", "page", "quote"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["parts"],
+  "additionalProperties": false
+}

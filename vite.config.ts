@@ -1,6 +1,7 @@
 import { cpSync, mkdirSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { codexBridge } from './server/bridge.ts'
 
 // Serve the same local font and image decoders in development and production.
 const assetDir = 'public/pdfjs'
@@ -10,7 +11,7 @@ for (const name of ['cmaps', 'standard_fonts', 'wasm', 'iccs', 'LICENSE']) {
 }
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), codexBridge()],
   build: {
     target: 'esnext',
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'pdfjs', test: /pdfjs-dist/ }] } } },

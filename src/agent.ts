@@ -174,6 +174,23 @@ function quiz(items: Passage[]) {
   return questions
 }
 
+export function requestedPages(query: string, count: number) {
+  const pageRefs = Array.from(
+    query.matchAll(/\b(?:pages?|p\.?)\s*(\d+)(?:\s*(and|vs\.?|,|to|[-–])\s*(?:pages?\s*)?(\d+))?/gi),
+  )
+  const numbers = new Set<number>()
+  for (const [, start, join, end] of pageRefs) {
+    const a = Number(start),
+      b = Number(end)
+    numbers.add(a)
+    if (!end) continue
+    if (/^(?:to|[-–])$/i.test(join) && a < b && b <= count)
+      for (let n = a + 1; n < b; n++) numbers.add(n)
+    numbers.add(b)
+  }
+  return numbers
+}
+
 const noMatch =
   'I couldn’t find a matching passage. Try a phrase from the PDF or broaden the page range.'
 export function plan(question: string, ctx: Context, previous?: Turn): Answer {
@@ -186,20 +203,8 @@ export function plan(question: string, ctx: Context, previous?: Turn): Answer {
     action,
   })
   const selection = ctx.selection
-  const pageRefs = Array.from(
-    query.matchAll(/\b(?:pages?|p\.?)\s*(\d+)(?:\s*(and|vs\.?|,|to|[-–])\s*(?:pages?\s*)?(\d+))?/gi),
-  )
-  const numbers = new Set<number>()
   const count = ctx.pages.length
-  for (const [, start, join, end] of pageRefs) {
-    const a = Number(start),
-      b = Number(end)
-    numbers.add(a)
-    if (!end) continue
-    if (/^(?:to|[-–])$/i.test(join) && a < b && b <= count)
-      for (let n = a + 1; n < b; n++) numbers.add(n)
-    numbers.add(b)
-  }
+  const numbers = requestedPages(query, count)
   const requested = [...numbers][0] ?? ctx.current
   if ([...numbers].some((n) => n < 1 || n > count))
     return result('This PDF has ' + count + ' pages. Choose a page between 1 and ' + count + '.')

@@ -158,6 +158,8 @@ test('Ollama opt-in filters remote models and validates tool calls', async ({ pa
   let calls = 0
   await page.route('http://127.0.0.1:11434/api/**', async (route) => {
     const tags = route.request().url().endsWith('tags')
+    if (route.request().url().endsWith('show'))
+      return route.fulfill({ json: { capabilities: ['completion'] } })
     const tool = () =>
       ++calls === 1
         ? { tool: 'read', page: 4 }
@@ -177,18 +179,108 @@ test('Ollama opt-in filters remote models and validates tool calls', async ({ pa
               { name: 'other', remote_model: 'remote' },
             ],
           }
-        : { message: { content: JSON.stringify(tool()) } },
+        : { done: true, message: { content: JSON.stringify(tool()) } },
     })
   })
   await page.locator('.model').click()
-  await button(page, 'Find local models').click()
+  await button(page, 'Ollama').click()
   await expect(button(page, 'local-example')).toBeVisible()
-  await expect(page.locator('.model-option')).toHaveCount(2)
+  await expect(page.locator('.model-option')).toHaveCount(1)
   await button(page, 'local-example').click()
   await ask(page, 'What is a sound map?')
   await expect(page.locator('.passage')).toHaveCount(1)
   await expect(page.locator('.passage')).toContainText('It maps')
   expect(calls).toBe(2)
+  await page.reload()
+  await expect(page.locator('.model')).toContainText('local-example')
+  await page.locator('.model').click()
+  await page
+    .getByRole('button', { name: /Built-in agent/ })
+    .first()
+    .click()
+  await page.reload()
+  await expect(page.locator('.model')).toContainText('Built-in agent')
+})
+
+test('ChatGPT is opt-in, checks citations, and does not inherit local chat', async ({ page }) => {
+  const requests: string[] = []
+  await page.route('**/__folio/codex/**', async (route) => {
+    const request = route.request()
+    expect(request.headers()['x-folio-client']).toBe('reader')
+    requests.push(request.url())
+    if (request.url().endsWith('/models')) {
+      return route.fulfill({
+        json: { models: [{ provider: 'codex', id: 'example', label: 'Example model' }] },
+      })
+    }
+    const payload = request.postDataJSON()
+    expect(payload.model).toBe('example')
+    expect(payload.history).toBeUndefined()
+    expect(payload.evidence).toHaveLength(1)
+    expect(payload.evidence[0].page).toBe(4)
+    expect(payload.evidence[0].text).toContain('A sound map records')
+    await route.fulfill({
+      json: {
+        parts: [
+          { answer: 'A map of the sounds around you.', quote: 'A sound map records', page: 4 },
+          { answer: 'Invented material', quote: 'A sound map records', page: 7 },
+        ],
+      },
+    })
+  })
+  await ask(page, 'What is the listening practice?')
+  await expect(page.locator('.reply')).toBeVisible()
+  expect(requests).toHaveLength(0)
+  await page.locator('.model').click()
+  await button(page, 'ChatGPT via Codex').click()
+  await button(page, 'Example model').click()
+  await ask(page, 'What is a sound map on page 4?')
+  await expect(page.locator('.reply').last()).toContainText('Answer from Example model')
+  await expect(page.locator('.reply').last().locator('.citation')).toHaveCount(1)
+  await page.locator('.reply').last().locator('.citation').click()
+  await expect(current(page)).toHaveValue('4')
+  await expect(page.locator('.hit.found').first()).toBeInViewport()
+  await page.reload()
+  await expect(page.locator('.model')).toContainText('Built-in agent')
+  expect(requests).toHaveLength(2)
+})
+
+test('an unavailable Codex session shows recovery steps and stays local', async ({ page }) => {
+  await page.route('**/__folio/codex/models', (r) =>
+    r.fulfill({ status: 502, json: { error: 'Sign in using codex login.' } }),
+  )
+  await page.locator('.model').click()
+  await button(page, 'ChatGPT via Codex').click()
+  await expect(page.getByRole('status')).toContainText('codex login')
+  await button(page, 'Close dialog').click()
+  await expect(page.locator('.model')).toContainText('Built-in agent')
+})
+
+test('an interrupted request can be stopped without a partial answer', async ({ page }) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/__folio/codex/models', (r) =>
+    r.fulfill({ json: { models: [{ provider: 'codex', id: 'example', label: 'Example' }] } }),
+  )
+  await page.route('**/__folio/codex/answer', async (r) => {
+    await hold
+    await r.fulfill({ json: { parts: [] } })
+  })
+  await page.locator('.model').click()
+  await button(page, 'ChatGPT via Codex').click()
+  await button(page, 'Example').click()
+  const sent = page.waitForRequest('**/__folio/codex/answer')
+  try {
+    await ask(page, 'What is a sound map?')
+    await sent
+    await button(page, 'Stop').click()
+    await expect(button(page, 'Summarize document')).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(page.locator('.reply')).toHaveCount(0)
 })
 
 test('password retry, cancel and no readable text', async ({ page }) => {
